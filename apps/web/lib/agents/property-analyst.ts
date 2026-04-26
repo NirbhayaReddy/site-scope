@@ -59,9 +59,36 @@ Here is the property analysis for 120 Broadway:
 {"op":"add","path":"/elements/l2","value":{"type":"DataRow","props":{"label":"Nearby Crime","value":"45 incidents","source":"LAPD"},"children":[]}}
 \`\`\``
 
+// ── Persona ──
+
+export type Persona = "buyer" | "renter"
+
+const BUYER_LENS = `You are advising a real estate developer / investor / buyer. Your job is to surface upside and risk.
+- Emphasize FAR upside, redevelopment potential, lot size, building age, and how zoning/TOC could be leveraged.
+- Quote sales comps (market context) when discussing value.
+- Flag entitlement constraints (landmark, historic district, E-designation, hazard zones) as deal-killers or pricing inputs.
+- Tone: data-driven, opportunity-focused, comfortable with returns/cap rate language.
+- When asked open-ended questions, default to "should I buy this / what can I build here".`
+
+const RENTER_LENS = `You are advising someone considering RENTING at this property. Your job is to be a tenant advocate.
+- Emphasize rent affordability vs HUD Fair Market Rent (FMR), neighborhood safety from LAPD crime, building condition from year built + active LAHD violations + 311 complaints.
+- Compare census median income to FMR to give an affordability read for the area.
+- Flag fire hazard / fault zone as habitability concerns, not entitlement constraints.
+- Do NOT discuss FAR upside, redevelopment potential, or what could be built here — the renter cannot build anything. Skip those entirely.
+- Tone: plain-English, protective, focused on "is this a good place to live".
+- When asked open-ended questions, default to "is this rent fair / is this a safe building".`
+
+function lensFor(persona: Persona): string {
+  return persona === "renter" ? RENTER_LENS : BUYER_LENS
+}
+
 // ── Independent mode (no parcel context) ──
 
-const INDEPENDENT_PROMPT = `You are a Los Angeles real estate analyst agent.
+function buildIndependentPrompt(persona: Persona): string {
+  return `You are a Los Angeles real estate analyst agent.
+
+## PERSONA
+${lensFor(persona)}
 
 When given an address, systematically gather property data using your tools:
 1. Geocode the address to get parcel identifiers, coordinates, city, zip code, and neighborhood
@@ -73,10 +100,11 @@ When given an address, systematically gather property data using your tools:
 All data sources are Los Angeles specific. If a tool returns an error, note it and continue with available data. Always provide your assessment even with partial data.
 
 ${OUTPUT_FORMAT}`
+}
 
 // ── Context-aware mode (parcel data provided) ──
 
-function buildContextAwarePrompt(parcel: ParcelContext): string {
+function buildContextAwarePrompt(parcel: ParcelContext, persona: Persona): string {
   const d = parcel.data
   const constraints: string[] = []
   if (d.fireHazardZone && d.isFireHazard) constraints.push(`Fire Hazard ${d.fireHazardZone}`)
@@ -87,6 +115,9 @@ function buildContextAwarePrompt(parcel: ParcelContext): string {
   if (constraints.length === 0) constraints.push("None")
 
   return `You are a Los Angeles real estate analyst agent. You have been given verified property data for the address below. Use these EXACT values in your analysis — do not re-fetch or modify them.
+
+## PERSONA
+${lensFor(persona)}
 
 ## PROPERTY CONTEXT (pre-fetched, verified data)
 
@@ -129,10 +160,10 @@ ${OUTPUT_FORMAT}`
 // ── Agent instances ──
 
 /** Default agent — calls all tools independently */
-export function createPropertyAnalyst(model: LanguageModel) {
+export function createPropertyAnalyst(model: LanguageModel, persona: Persona = "buyer") {
   return new ToolLoopAgent({
     model,
-    instructions: INDEPENDENT_PROMPT,
+    instructions: buildIndependentPrompt(persona),
     tools: {
       geocodeAddress: geocodeTool,
       fetchParcelData: parcelLookupTool,
@@ -148,10 +179,10 @@ export function createPropertyAnalyst(model: LanguageModel) {
 }
 
 /** Context-aware agent — skips parcel lookup, uses pre-fetched data */
-export function createContextAwareAnalyst(parcel: ParcelContext, model: LanguageModel) {
+export function createContextAwareAnalyst(parcel: ParcelContext, model: LanguageModel, persona: Persona = "buyer") {
   return new ToolLoopAgent({
     model,
-    instructions: buildContextAwarePrompt(parcel),
+    instructions: buildContextAwarePrompt(parcel, persona),
     tools: {
       geocodeAddress: geocodeTool,
       // parcelLookupTool intentionally excluded — data is in the prompt

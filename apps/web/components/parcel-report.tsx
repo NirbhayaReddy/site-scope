@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, FileDown, Loader2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, FileDown, Loader2, Briefcase, Home } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { useParcelState, useParcelDispatch } from '@/lib/parcel-context'
 import { formatNumber, formatSF, formatFAR, formatFARDelta, formatCurrency } from '@/lib/format'
@@ -35,6 +35,10 @@ export function ParcelReport() {
   // Scenario state — null means as-of-right (base data)
   const [activeScenario, setActiveScenario] = useState<number | null>(null)
   useEffect(() => setActiveScenario(null), [selectedBBL])
+
+  // Persona state — buyer sees all 7 sections, renter sees 03, 05, 06, 07.
+  const [persona, setPersona] = useState<'buyer' | 'renter'>('buyer')
+  useEffect(() => setPersona('buyer'), [selectedBBL])
 
   const scenarios = data.scenarios ?? []
   const scenario = activeScenario !== null ? scenarios[activeScenario] ?? null : null
@@ -113,8 +117,11 @@ export function ParcelReport() {
           </p>
         </div>
 
-        {/* Scenario Toggle Bar (TOC parcels only) */}
-        {scenarios.length > 0 && (
+        {/* Persona Toggle Bar */}
+        <PersonaToggleBar persona={persona} onSelect={setPersona} />
+
+        {/* Scenario Toggle Bar (TOC parcels only — buyer view) */}
+        {persona === 'buyer' && scenarios.length > 0 && (
           <ScenarioToggleBar
             scenarios={scenarios}
             activeScenario={activeScenario}
@@ -145,7 +152,8 @@ export function ParcelReport() {
           <p className="text-sm text-foreground leading-relaxed">{displayInterpretation}</p>
         </div>
 
-        {/* 01 Development Potential */}
+        {/* 01 Development Potential — buyer only */}
+        {persona === 'buyer' && (
         <ReportSection number="01" title="Development Potential" subtitle={scenario ? `${scenario.name} scenario` : 'What you can build on this parcel'}>
           <DataRow label="Base FAR (Residential)" value={data.residFAR} formatAs="far" source="ZIMAS" />
           <DataRow label="Base FAR (Commercial)" value={data.commFAR} formatAs="far" source="ZIMAS" />
@@ -175,8 +183,10 @@ export function ParcelReport() {
             </div>
           )}
         </ReportSection>
+        )}
 
-        {/* 02 Incentives & Programs */}
+        {/* 02 Incentives & Programs — buyer only */}
+        {persona === 'buyer' && (
         <ReportSection number="02" title="Incentives & Programs" subtitle="Applicable development incentive programs">
           {data.incentives && data.incentives.length > 0 ? (
             data.incentives.map((incentive) => (
@@ -190,6 +200,7 @@ export function ParcelReport() {
             </div>
           )}
         </ReportSection>
+        )}
 
         {/* 03 Constraints & Flags */}
         <ReportSection number="03" title="Constraints & Flags" subtitle="Regulatory and environmental constraints">
@@ -200,7 +211,8 @@ export function ParcelReport() {
           <ConstraintRow label="Historic Preservation (HPOZ)" status={!!data.hpozName} detail={data.hpozName || 'Not in HPOZ district'} />
         </ReportSection>
 
-        {/* 04 Environmental Review */}
+        {/* 04 Environmental Review — buyer only */}
+        {persona === 'buyer' && (
         <ReportSection number="04" title="Environmental Review" subtitle="Thresholds likely triggered by development at this scale">
           {data.envThresholds && data.envThresholds.length > 0 ? (
             data.envThresholds.map((threshold) => (
@@ -217,6 +229,7 @@ export function ParcelReport() {
             </p>
           )}
         </ReportSection>
+        )}
 
         {/* 05 Neighborhood Safety */}
         <ReportSection number="05" title="Neighborhood Safety" subtitle="Crime, complaints, and violations within 200-300m">
@@ -310,6 +323,48 @@ function MetricCard({ label, value }: { label: string; value: string }) {
     <div className="bg-card rounded-lg border border-white/5 p-3">
       <div className="text-[10px] text-muted-foreground uppercase font-mono mb-1">{label}</div>
       <div className="text-sm font-bold font-mono truncate">{value}</div>
+    </div>
+  )
+}
+
+function PersonaToggleBar({
+  persona,
+  onSelect,
+}: {
+  persona: 'buyer' | 'renter'
+  onSelect: (p: 'buyer' | 'renter') => void
+}) {
+  return (
+    <div className="mb-6">
+      <div className="flex items-center gap-1.5 p-1 bg-card rounded-lg border border-white/5">
+        <button
+          onClick={() => onSelect('buyer')}
+          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-mono rounded-md transition-colors ${
+            persona === 'buyer'
+              ? 'bg-foreground text-background font-semibold'
+              : 'text-muted-foreground hover:text-foreground hover:bg-white/5'
+          }`}
+        >
+          <Briefcase className="h-3.5 w-3.5" />
+          Buyer / Investor
+        </button>
+        <button
+          onClick={() => onSelect('renter')}
+          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-mono rounded-md transition-colors ${
+            persona === 'renter'
+              ? 'bg-foreground text-background font-semibold'
+              : 'text-muted-foreground hover:text-foreground hover:bg-white/5'
+          }`}
+        >
+          <Home className="h-3.5 w-3.5" />
+          Renter
+        </button>
+      </div>
+      <p className="text-[10px] text-muted-foreground/60 mt-1.5">
+        {persona === 'buyer'
+          ? 'Investor lens \u2014 development potential, incentives, environmental review, market signals.'
+          : 'Renter lens \u2014 habitability constraints, neighborhood safety, area activity, property basics.'}
+      </p>
     </div>
   )
 }

@@ -133,8 +133,7 @@ export const propertyEvaluationSchema = z.object({
   }),
   risk: z.object({
     level: z.enum(["low", "medium", "high"]),
-    dobViolations: z.number(),
-    hpdViolations: z.number(),
+    lahdViolations: z.number(),
     openPermits: z.number(),
     complaints: z.number(),
     reasoning: z.string(),

@@ -38,8 +38,7 @@ export function buildArtifactFromParcel(
       },
       risk: {
         level: "low",
-        dobViolations: 0,
-        hpdViolations: 0,
+        lahdViolations: 0,
         openPermits: 0,
         complaints: 0,
         reasoning:
@@ -181,8 +180,7 @@ export function buildArtifactFromComparison(
       },
       risk: {
         level: "low",
-        dobViolations: 0,
-        hpdViolations: 0,
+        lahdViolations: 0,
         openPermits: 0,
         complaints: 0,
         reasoning:

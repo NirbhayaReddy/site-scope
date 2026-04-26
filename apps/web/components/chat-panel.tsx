@@ -9,7 +9,7 @@ import {
 } from "ai"
 import { useState, useRef, useEffect, useMemo } from "react"
 import { Button } from "@workspace/ui/components/button"
-import { Send, Loader2, FileDown, ArrowRight, Shield, ShieldCheck } from "lucide-react"
+import { Send, Loader2, FileDown, ArrowRight, Shield, ShieldCheck, Briefcase, Home } from "lucide-react"
 import { useReportGeneration } from "@/hooks/use-report-generation"
 import {
   useJsonRenderMessage,
@@ -21,7 +21,7 @@ import {
 } from "@json-render/react"
 import { registry } from "@/lib/json-render"
 import { useParcelState } from "@/lib/parcel-context"
-import type { ParcelContext } from "@/lib/agents/property-analyst"
+import type { ParcelContext, Persona } from "@/lib/agents/property-analyst"
 import type { PropertyAnalystUIMessage } from "@/lib/agents/property-analyst"
 import {
   buildAnalysisArtifact,
@@ -41,17 +41,33 @@ const mcpTransport = new DefaultChatTransport({
   headers: () => geminiHeaders(),
 })
 
-const INDEPENDENT_PROMPTS = [
-  { emoji: "\ud83c\udfd7\ufe0f", label: "Analyze a property", prompt: "Analyze development potential at 633 W 5th St, Los Angeles" },
-  { emoji: "\ud83d\udcca", label: "Investment check", prompt: "Evaluate 1111 S Figueroa St as an investment" },
-  { emoji: "\ud83d\udd0d", label: "Risk profile", prompt: "What's the risk profile for 200 N Spring St?" },
-]
+type QuickPrompt = { emoji: string; label: string; prompt: string }
 
-const CONTEXTUAL_PROMPTS = [
-  { emoji: "\ud83c\udfd7\ufe0f", label: "Development potential", prompt: "What is the full development potential of this property?" },
-  { emoji: "\u26a0\ufe0f", label: "Risks & violations", prompt: "What are the risks, violations, and permits for this property?" },
-  { emoji: "\ud83d\udcb0", label: "Investment analysis", prompt: "Analyze the investment potential and market context" },
-]
+const INDEPENDENT_PROMPTS: Record<Persona, QuickPrompt[]> = {
+  buyer: [
+    { emoji: "\ud83c\udfd7\ufe0f", label: "Analyze a property", prompt: "Analyze development potential at 633 W 5th St, Los Angeles" },
+    { emoji: "\ud83d\udcca", label: "Investment check", prompt: "Evaluate 1111 S Figueroa St as an investment" },
+    { emoji: "\ud83d\udd0d", label: "Risk profile", prompt: "What's the risk profile for 200 N Spring St?" },
+  ],
+  renter: [
+    { emoji: "\ud83c\udfe0", label: "Fair rent?", prompt: "Is the rent at 633 W 5th St, Los Angeles fair compared to HUD FMR?" },
+    { emoji: "\ud83d\udee1\ufe0f", label: "Safety check", prompt: "How safe is the neighborhood at 1111 S Figueroa St?" },
+    { emoji: "\ud83d\udd27", label: "Building condition", prompt: "What's the building condition at 200 N Spring St \u2014 violations, age, complaints?" },
+  ],
+}
+
+const CONTEXTUAL_PROMPTS: Record<Persona, QuickPrompt[]> = {
+  buyer: [
+    { emoji: "\ud83c\udfd7\ufe0f", label: "Development potential", prompt: "What is the full development potential of this property?" },
+    { emoji: "\u26a0\ufe0f", label: "Risks & violations", prompt: "What are the risks, violations, and permits for this property?" },
+    { emoji: "\ud83d\udcb0", label: "Investment analysis", prompt: "Analyze the investment potential and market context" },
+  ],
+  renter: [
+    { emoji: "\ud83d\udcb5", label: "Affordability", prompt: "Is rent here fair? Compare to HUD Fair Market Rent and the area's median income." },
+    { emoji: "\ud83d\udee1\ufe0f", label: "Safety", prompt: "How safe is this neighborhood? What's the crime profile and any hazards I should know about?" },
+    { emoji: "\ud83c\udfe0", label: "Habitability", prompt: "What's the building condition \u2014 active violations, recent complaints, year built, fire/fault hazards?" },
+  ],
+}
 
 const TOOL_LABELS: Record<string, string> = {
   geocodeAddress: "Geocoding address",
@@ -146,6 +162,7 @@ export function ChatPanel({
   onGeocode?: (result: { bbl: string; lat: number; lng: number; label: string; borough: string }) => void
 }) {
   const [mcpMode, setMcpMode] = useState(false)
+  const [persona, setPersona] = useState<Persona>("buyer")
   const activeTransport = mcpMode ? mcpTransport : standardTransport
   const { messages, sendMessage, status } = useChat({
     transport: activeTransport,
@@ -173,7 +190,7 @@ export function ChatPanel({
     }
   }, [selectedBBL, parcels])
 
-  const quickActions = activeParcel ? CONTEXTUAL_PROMPTS : INDEPENDENT_PROMPTS
+  const quickActions = activeParcel ? CONTEXTUAL_PROMPTS[persona] : INDEPENDENT_PROMPTS[persona]
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -229,7 +246,7 @@ export function ChatPanel({
     if (!text.trim() || status !== "ready") return
     sendMessage(
       { text },
-      { body: { parcelContext: activeParcel } }
+      { body: { parcelContext: activeParcel, persona } }
     )
   }
 
@@ -241,8 +258,36 @@ export function ChatPanel({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      {/* MCP mode toggle + Quick action buttons */}
+      {/* Persona toggle + MCP mode toggle + Quick action buttons */}
       <div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5 flex-shrink-0">
+        <div className="flex items-center rounded-md border border-border/50 bg-card/50 p-0.5">
+          <button
+            type="button"
+            onClick={() => setPersona("buyer")}
+            className={`flex items-center gap-1 rounded-sm px-1.5 py-1 text-[9px] font-mono font-medium transition-all ${
+              persona === "buyer"
+                ? "bg-primary/15 text-primary"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            title="Buyer / investor lens \u2014 FAR upside, comps, redevelopment"
+          >
+            <Briefcase className="size-3" />
+            BUYER
+          </button>
+          <button
+            type="button"
+            onClick={() => setPersona("renter")}
+            className={`flex items-center gap-1 rounded-sm px-1.5 py-1 text-[9px] font-mono font-medium transition-all ${
+              persona === "renter"
+                ? "bg-primary/15 text-primary"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            title="Renter lens \u2014 affordability, safety, habitability"
+          >
+            <Home className="size-3" />
+            RENTER
+          </button>
+        </div>
         <button
           type="button"
           onClick={() => setMcpMode((v) => !v)}

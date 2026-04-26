@@ -190,14 +190,16 @@ export function buildAnalysisArtifact(
   const crime = isRecord(rawData.fetchCrimeData) ? rawData.fetchCrimeData : null
   const census = isRecord(rawData.fetchCensusData) ? rawData.fetchCensusData : null
 
-  const dobViolations =
-    isRecord(violations?.dob) && typeof violations.dob.count === "number"
-      ? violations.dob.count
-      : 0
-  const hpdViolations =
-    isRecord(violations?.hpd) && typeof violations.hpd.count === "number"
-      ? violations.hpd.count
-      : 0
+  // LAHD violations tool returns { violations: {count}, enforcement: {count}, totalIssues }
+  const lahdViolationsCount =
+    typeof violations?.totalIssues === "number"
+      ? violations.totalIssues
+      : (isRecord(violations?.violations) && typeof violations.violations.count === "number"
+          ? violations.violations.count
+          : 0) +
+        (isRecord(violations?.enforcement) && typeof violations.enforcement.count === "number"
+          ? violations.enforcement.count
+          : 0)
   const totalComplaints =
     typeof complaints?.totalComplaints === "number"
       ? complaints.totalComplaints
@@ -240,12 +242,12 @@ export function buildAnalysisArtifact(
       buildingArea: typeof parcel?.bldgarea === "number" ? parcel.bldgarea : null,
     },
     risk: {
-      level: getRiskLevel(dobViolations + hpdViolations, totalComplaints, totalPermits),
-      lahdViolations: dobViolations + hpdViolations,
+      level: getRiskLevel(lahdViolationsCount, totalComplaints, totalPermits),
+      lahdViolations: lahdViolationsCount,
       openPermits: totalPermits,
       complaints: totalComplaints,
       reasoning: [
-        `${dobViolations + hpdViolations} LAHD violations/enforcement cases`,
+        `${lahdViolationsCount} LAHD violations/enforcement cases`,
         `${totalComplaints} nearby MyLA311 complaints`,
         `${totalPermits} active LADBS permits`,
       ].join(", "),

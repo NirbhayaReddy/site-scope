@@ -7,6 +7,7 @@ import {
   createPropertyAnalyst,
   createContextAwareAnalyst,
   type ParcelContext,
+  type Persona,
 } from "@/lib/agents/property-analyst"
 import { getGoogleProvider } from "@/lib/google-provider"
 import { GeminiModel } from "@/lib/config/models"
@@ -15,13 +16,15 @@ import { getCachedAnalysis, saveAnalysis } from "@/lib/db/analysis-cache"
 export const maxDuration = 60
 
 export async function POST(req: Request) {
-  const { messages, parcelContext } = (await req.json()) as {
+  const { messages, parcelContext, persona: rawPersona } = (await req.json()) as {
     messages: unknown
     parcelContext?: ParcelContext | null
+    persona?: Persona | null
   }
+  const persona: Persona = rawPersona === "renter" ? "renter" : "buyer"
 
   console.log(`\n${"=".repeat(60)}`)
-  console.log(`[CHAT] POST /api/chat — ${(messages as unknown[]).length} message(s)`)
+  console.log(`[CHAT] POST /api/chat — ${(messages as unknown[]).length} message(s) | persona=${persona}`)
   if (parcelContext) {
     console.log(`[CHAT] Context-aware mode: ${parcelContext.address} (${parcelContext.bbl})`)
   } else {
@@ -29,11 +32,14 @@ export async function POST(req: Request) {
   }
   console.log(`${"=".repeat(60)}`)
 
+  // Cache key includes persona so buyer + renter analyses don't collide.
+  const cacheKey = parcelContext?.bbl ? `${parcelContext.bbl}:${persona}` : null
+
   // Check MongoDB cache — first message on a known parcel = cache lookup
-  if (parcelContext?.bbl && (messages as unknown[]).length <= 1) {
-    const cached = await getCachedAnalysis(parcelContext.bbl)
+  if (cacheKey && (messages as unknown[]).length <= 1) {
+    const cached = await getCachedAnalysis(cacheKey)
     if (cached) {
-      console.log(`[CHAT] Cache hit for BBL ${parcelContext.bbl} (${cached.hitCount} hits)`)
+      console.log(`[CHAT] Cache hit for ${cacheKey} (${cached.hitCount} hits)`)
       return Response.json({ cached: true, messages: cached.messages })
     }
   }
@@ -43,8 +49,8 @@ export async function POST(req: Request) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const agent: any = parcelContext
-    ? createContextAwareAnalyst(parcelContext, model)
-    : createPropertyAnalyst(model)
+    ? createContextAwareAnalyst(parcelContext, model, persona)
+    : createPropertyAnalyst(model, persona)
 
   const stream = await createAgentUIStream({
     agent,
@@ -55,9 +61,9 @@ export async function POST(req: Request) {
     // the final assistant message lands, with the full message list.
     onFinish: ({ messages: finalMessages, isAborted }) => {
       if (isAborted) return
-      if (!parcelContext?.bbl) return
+      if (!cacheKey || !parcelContext) return
       saveAnalysis(
-        parcelContext.bbl,
+        cacheKey,
         parcelContext.address,
         finalMessages,
       ).catch((err) => {
