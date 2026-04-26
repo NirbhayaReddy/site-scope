@@ -38,17 +38,36 @@ from uagents_core.contrib.protocols.chat import (
 
 load_dotenv()
 
-AGENT_NAME = os.environ.get("AGENT_NAME", "sitescope")
-AGENT_SEED = os.environ.get("AGENT_SEED")
-AGENT_PORT = int(os.environ.get("AGENT_PORT", "8001"))
+# Persona drives the agent's identity AND the request body sent to /api/agent.
+# Set AGENT_PERSONA=renter to run a separate Tenant Advocate agent on a
+# different port + seed (so it gets a distinct Agentverse address).
+AGENT_PERSONA = os.environ.get("AGENT_PERSONA", "buyer").strip().lower()
+if AGENT_PERSONA not in ("buyer", "renter"):
+    AGENT_PERSONA = "buyer"
+
+_persona_defaults = {
+    "buyer":  {"name": "sitescope",        "port": 8001},
+    "renter": {"name": "sitescope-renter", "port": 8002},
+}
+_pd = _persona_defaults[AGENT_PERSONA]
+
+AGENT_NAME = os.environ.get("AGENT_NAME", _pd["name"])
+# Per-persona seed env var so the renter gets a different on-chain address
+# from the buyer. Falls back to legacy AGENT_SEED for backward compat.
+AGENT_SEED = (
+    os.environ.get(f"AGENT_SEED_{AGENT_PERSONA.upper()}")
+    or os.environ.get("AGENT_SEED")
+)
+AGENT_PORT = int(os.environ.get("AGENT_PORT", str(_pd["port"])))
 SITE_SCOPE_URL = os.environ.get("SITE_SCOPE_URL", "http://localhost:3000").rstrip("/")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 HTTP_TIMEOUT = float(os.environ.get("HTTP_TIMEOUT", "120"))
 
 if not AGENT_SEED:
     raise SystemExit(
-        "AGENT_SEED is required. Set a long random string in .env so your "
-        "agent address is stable across restarts. Example: "
+        f"AGENT_SEED (or AGENT_SEED_{AGENT_PERSONA.upper()}) is required. "
+        "Set a long random string in .env so your agent address is stable "
+        "across restarts. Example: "
         "AGENT_SEED='sitescope-la-hacks-2026-secret-please-change-me'"
     )
 
@@ -86,7 +105,7 @@ async def _ask_site_scope(question: str) -> str:
         try:
             r = await client.post(
                 f"{SITE_SCOPE_URL}/api/agent",
-                json={"message": question},
+                json={"message": question, "persona": AGENT_PERSONA},
                 headers=headers,
             )
         except httpx.RequestError as e:
@@ -107,11 +126,20 @@ async def _ask_site_scope(question: str) -> str:
     return data.get("response") or data.get("error") or "(empty response)"
 
 
+_persona_label = {
+    "buyer":  "Investor / Developer",
+    "renter": "Tenant Advocate",
+}[AGENT_PERSONA]
+
+
 @agent.on_event("startup")
 async def startup(ctx: Context) -> None:
     """Initialize agent on startup."""
-    ctx.logger.info("🏙️  Starting SiteScope — LA real estate due-diligence agent...")
+    ctx.logger.info(
+        f"🏙️  Starting SiteScope — {_persona_label} agent..."
+    )
     ctx.logger.info(f"📍 Agent address: {agent.address}")
+    ctx.logger.info(f"🎭 Persona:       {AGENT_PERSONA}")
     ctx.logger.info(f"🔗 Backend:       {SITE_SCOPE_URL}/api/agent")
     ctx.logger.info("✅ Mailbox enabled — register at https://agentverse.ai/")
 
@@ -170,16 +198,24 @@ agent.include(chat_proto, publish_manifest=True)
 
 if __name__ == "__main__":
     print("=" * 70)
-    print("  SiteScope Agent")
+    print(f"  SiteScope Agent — {_persona_label}")
+    print(f"  Persona:  {AGENT_PERSONA}")
     print(f"  Name:     {AGENT_NAME}")
     print(f"  Address:  {agent.address}")
     print(f"  Port:     {AGENT_PORT}")
-    print(f"  Backend:  {SITE_SCOPE_URL}/api/agent")
+    print(f"  Backend:  {SITE_SCOPE_URL}/api/agent  (persona={AGENT_PERSONA})")
     print("  Mailbox:  enabled  →  https://agentverse.ai/")
     print("=" * 70)
     print("Next steps:")
     print("  1. Open https://agentverse.ai/ → My Agents → register this agent address")
     print("  2. Add a profile + README so ASI:One can discover it")
     print("  3. Open https://asi1.ai/ and chat with your agent")
+    print("")
+    print("To run the OTHER persona side-by-side:")
+    if AGENT_PERSONA == "buyer":
+        print("  AGENT_PERSONA=renter python agent.py")
+        print("  (set AGENT_SEED_RENTER in .env for a stable distinct address)")
+    else:
+        print("  AGENT_PERSONA=buyer python agent.py")
     print("=" * 70)
     agent.run()
