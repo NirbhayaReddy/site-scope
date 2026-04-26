@@ -37,3 +37,9 @@ npm-debug.log*
 
 # Superpowers
 .superpowers/
+.gstack/
+.windsurf/
+
+# Local dev scripts (smoke tests, etc.)
+apps/web/scripts/
+apps/web/.cache/
